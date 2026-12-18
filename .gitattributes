@@ -1,0 +1,7 @@
+package-lock.json linguist-generated=true
+raycast-extension/package-lock.json linguist-generated=true
+raycast-extension/raycast-env.d.ts linguist-generated=true
+raycast/*.sh linguist-vendored=true
+*.ts linguist-language=TypeScript
+*.tsx linguist-language=TSX
+*.mjs linguist-language=JavaScript

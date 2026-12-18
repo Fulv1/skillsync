@@ -1,0 +1,47 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "skillsync",
+  "title": "SkillSync",
+  "description": "Manage Git-backed skill repositories, inspect live drift, pack deterministic .skill archives, and run leak-prevention gates.",
+  "icon": "skillsync-loop-icon.png",
+  "author": "Fulv1",
+  "categories": [
+    "Developer Tools",
+    "Security",
+    "Productivity"
+  ],
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "commands": [
+    {
+      "name": "manage-skills",
+      "title": "Manage Skills",
+      "subtitle": "SkillSync",
+      "description": "Browse skills across repositories, inspect drift status, pull live updates, and pack .skill archives.",
+      "mode": "view"
+    },
+    {
+      "name": "sync-all",
+      "title": "Link, Fanout & Check Skills",
+      "subtitle": "SkillSync",
+      "description": "Symlink repo skills, propagate directory fan-out, and run secret + banned-term checks.",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "1.101.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.13.10",
+    "@types/react": "19.0.10",
+    "typescript": "5.8.3"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "typecheck": "tsc --noEmit",
+    "dev": "ray develop",
+    "lint": "ray lint"
+  }
+}

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 200 200" role="img" aria-label="skillsync icon">
+  <defs>
+    <linearGradient id="bg_ss" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071526"/>
+      <stop offset="100%" stop-color="#0B2230"/>
+    </linearGradient>
+    <linearGradient id="crest_ss" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="wave_ss" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <clipPath id="card_ss">
+      <rect x="8" y="8" width="184" height="184" rx="42"/>
+    </clipPath>
+    <clipPath id="sky_ss">
+      <path d="M 0 0 L 200 0 L 200 74 C 146 74, 96 88, 16 126 L 0 134 Z"/>
+    </clipPath>
+    <clipPath id="sea_ss">
+      <path d="M 0 140 L 16 132 C 96 94, 146 80, 200 80 L 200 200 L 0 200 Z"/>
+    </clipPath>
+    <clipPath id="orb_ss">
+      <circle cx="100" cy="104" r="72"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#card_ss)">
+    <rect x="8" y="8" width="184" height="184" fill="url(#bg_ss)"/>
+    <rect x="8.75" y="8.75" width="182.5" height="182.5" rx="41.25" fill="none" stroke="#5EEAD4" stroke-opacity="0.25" stroke-width="1.5"/>
+
+    <!-- Positive Seafoam Sync Loop + Right Chevron above horizon -->
+    <g clip-path="url(#sky_ss)">
+      <path fill="url(#crest_ss)" d="
+        M 50 98
+        A 50 50 0 0 1 136 54
+        L 147 42
+        L 156 82
+        L 116 79
+        L 124 68
+        A 28 28 0 0 0 72 100
+        Z
+        M 150 108
+        A 50 50 0 0 1 64 152
+        L 53 164
+        L 44 124
+        L 84 127
+        L 76 138
+        A 28 28 0 0 0 128 106
+        Z
+      "/>
+    </g>
+
+    <!-- Negative-Space Return Sync Arrow carved out of Sky-Sapphire Wave -->
+    <g clip-path="url(#orb_ss)">
+      <g clip-path="url(#sea_ss)">
+        <path fill-rule="evenodd" fill="url(#wave_ss)" d="
+          M -40 -20 L 240 -20 L 240 220 L -40 220 Z
+          M 50 98
+          A 50 50 0 0 1 136 54
+          L 147 42
+          L 156 82
+          L 116 79
+          L 124 68
+          A 28 28 0 0 0 72 100
+          Z
+          M 150 108
+          A 50 50 0 0 1 64 152
+          L 53 164
+          L 44 124
+          L 84 127
+          L 76 138
+          A 28 28 0 0 0 128 106
+          Z
+        "/>
+      </g>
+    </g>
+  </g>
+</svg>

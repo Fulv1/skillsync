@@ -1,0 +1,10 @@
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+dist/
+node_modules/
+raycast-extension/node_modules/
+raycast-extension/dist/
+npm-debug.log*
+*.bak-*

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="skillsync: Git-backed skill repository manager, policy gate, and fan-out engine">
+  <title>skillsync: Git-backed skill repository manager, policy gate, and fan-out engine</title>
+  <defs>
+    <radialGradient id="glow_r" cx="84%" cy="22%" r="62%">
+      <stop offset="0%" stop-color="#1D4ED8" stop-opacity="0.40"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#071526" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow_l" cx="8%" cy="95%" r="48%">
+      <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#071526" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="crest_b" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="wave_b" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="rail" gradientUnits="userSpaceOnUse" x1="120" y1="254" x2="960" y2="254">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="52%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.1" fill="#E2E8F0" fill-opacity="0.07"/>
+    </pattern>
+    <clipPath id="card"><rect width="1280" height="320" rx="18"/></clipPath>
+    <clipPath id="sky_m"><path d="M 0 0 L 200 0 L 200 74 C 146 74, 96 88, 16 126 L 0 134 Z"/></clipPath>
+    <clipPath id="sea_m"><path d="M 0 140 L 16 132 C 96 94, 146 80, 200 80 L 200 200 L 0 200 Z"/></clipPath>
+    <clipPath id="orb_m"><circle cx="100" cy="104" r="72"/></clipPath>
+  </defs>
+  <style>
+    .t { font: 700 52px 'IBM Plex Sans','Segoe UI',Helvetica,Arial,sans-serif; fill:#F8FAFC; letter-spacing:-0.6px }
+    .s { font: 400 21px 'IBM Plex Sans','Segoe UI',Helvetica,Arial,sans-serif; fill:#CBD5E1 }
+    .pill { font: 600 13px 'IBM Plex Mono','SFMono-Regular',Menlo,Consolas,monospace; fill:#5EEAD4; letter-spacing:1.4px }
+    .lbl { font: 500 14px 'IBM Plex Sans','Segoe UI',Helvetica,Arial,sans-serif; fill:#94A3B8 }
+  </style>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="320" fill="#071526"/>
+    <rect width="1280" height="320" fill="url(#grid)"/>
+    <rect width="1280" height="320" fill="url(#glow_r)"/>
+    <rect width="1280" height="320" fill="url(#glow_l)"/>
+    <rect x="1" y="1" width="1278" height="318" rx="17" fill="none" stroke="#5EEAD4" stroke-opacity="0.18" stroke-width="1.5"/>
+
+    <!-- Horizon-Immerge Twin-Sync Arrows Emblem -->
+    <g transform="translate(1048, 36) scale(0.84)">
+      <circle cx="100" cy="104" r="84" fill="#071526" fill-opacity="0.65" stroke="#5EEAD4" stroke-opacity="0.22" stroke-width="1.5"/>
+      <g clip-path="url(#sky_m)">
+        <path fill="url(#crest_b)" d="M 50 98 A 50 50 0 0 1 136 54 L 147 42 L 156 82 L 116 79 L 124 68 A 28 28 0 0 0 72 100 Z M 150 108 A 50 50 0 0 1 64 152 L 53 164 L 44 124 L 84 127 L 76 138 A 28 28 0 0 0 128 106 Z"/>
+      </g>
+      <g clip-path="url(#orb_m)">
+        <g clip-path="url(#sea_m)">
+          <path fill-rule="evenodd" fill="url(#wave_b)" d="M -40 -20 L 240 -20 L 240 220 L -40 220 Z M 50 98 A 50 50 0 0 1 136 54 L 147 42 L 156 82 L 116 79 L 124 68 A 28 28 0 0 0 72 100 Z M 150 108 A 50 50 0 0 1 64 152 L 53 164 L 44 124 L 84 127 L 76 138 A 28 28 0 0 0 128 106 Z"/>
+        </g>
+      </g>
+    </g>
+
+    <rect x="72" y="44" width="420" height="30" rx="15" fill="#5EEAD4" fill-opacity="0.10" stroke="#5EEAD4" stroke-opacity="0.45"/>
+    <text x="282" y="64" text-anchor="middle" class="pill">ZERO-RUNTIME-DEP TYPESCRIPT · v2.0</text>
+    <text x="72" y="134" class="t">skillsync</text>
+    <text x="72" y="176" class="s">Git-backed skill repositories, deterministic packager, and strict leak-prevention gate.</text>
+
+    <line x1="120" y1="254" x2="960" y2="254" stroke="#1E293B" stroke-width="3"/>
+    <line x1="120" y1="254" x2="960" y2="254" stroke="url(#rail)" stroke-width="3" stroke-dasharray="14 8"/>
+    <circle cx="120" cy="254" r="8" fill="#071526" stroke="#5EEAD4" stroke-width="3"/>
+    <circle cx="330" cy="254" r="8" fill="#071526" stroke="#38BDF8" stroke-width="3"/>
+    <circle cx="540" cy="254" r="8" fill="#071526" stroke="#1D4ED8" stroke-width="3"/>
+    <circle cx="750" cy="254" r="8" fill="#071526" stroke="#38BDF8" stroke-width="3"/>
+    <circle cx="960" cy="254" r="8" fill="#071526" stroke="#5EEAD4" stroke-width="3"/>
+    <text x="120" y="286" text-anchor="middle" class="lbl">Git Source</text>
+    <text x="330" y="286" text-anchor="middle" class="lbl">Link &amp; Fanout</text>
+    <text x="540" y="286" text-anchor="middle" class="lbl">Secret &amp; Term Gate</text>
+    <text x="750" y="286" text-anchor="middle" class="lbl">Deterministic Zip</text>
+    <text x="960" y="286" text-anchor="middle" class="lbl">Raycast Cockpit</text>
+  </g>
+</svg>
