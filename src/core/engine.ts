@@ -2,17 +2,29 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { FileDiffEntry, SkillTreeDiff, diffSkillDirectories, formatUnifiedDiff } from "./diff.js";
 import { buildDeterministicZip } from "./zip.js";
+
+export { diffSkillDirectories, formatUnifiedDiff };
+export type { FileDiffEntry, SkillTreeDiff };
 
 export interface SkillRepoSpec {
   path: string;
   strict?: boolean;
 }
 
+export interface FanoutTargetSpec {
+  id: string;
+  label: string;
+  path: string;
+  enabled: boolean;
+}
+
 export interface SkillSyncConfig {
   repos: Record<string, SkillRepoSpec>;
   primary_skills_dir: string;
   agents_skills_dir: string;
+  fanout_targets: Record<string, FanoutTargetSpec>;
   extra_fanout_sources: string[];
   seed_dirs: string[];
   plugin_registry_root?: string;
@@ -27,19 +39,31 @@ export interface SkillStatusRow {
   skill: string;
   status: DriftStatus;
   repoHash: string;
+  liveHash?: string;
   livePath?: string;
 }
 
 export interface CheckFinding {
   repo: string;
-  kind: "SECRET" | "BANNED";
+  kind: "SECRET" | "BANNED" | "POISONING";
   detail: string;
   file: string;
+}
+
+export interface SkillDiffReport {
+  repo: string;
+  skill: string;
+  status: DriftStatus;
+  repoDir: string;
+  liveDir: string | null;
+  diff: SkillTreeDiff | null;
+  livePolicyFindings: CheckFinding[];
 }
 
 const VALID_SKILL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
 const SECRET_PATTERN =
   /xox[bpa]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\./g;
+const HIDDEN_UNICODE_RE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]|\uDB40[\uDC00-\uDC7F]/;
 
 export function expandTilde(p: string): string {
   const home = os.homedir();
@@ -64,6 +88,30 @@ export function writeFileAtomic0600(filePath: string, content: string | Buffer, 
 
 export function getDefaultConfigDir(): string {
   return process.env.SKILLSYNC_CONFIG_DIR || path.join(os.homedir(), ".config", "skillsync");
+}
+
+function buildPresetTargets(agentsDir: string): Record<string, FanoutTargetSpec> {
+  const home = os.homedir();
+  return {
+    agents: {
+      id: "agents",
+      label: "Agents Shared (~/.agents/skills)",
+      path: expandTilde(agentsDir),
+      enabled: true,
+    },
+    cursor: {
+      id: "cursor",
+      label: "Cursor (~/.cursor/skills)",
+      path: path.join(home, ".cursor", "skills"),
+      enabled: false,
+    },
+    windsurf: {
+      id: "windsurf",
+      label: "Windsurf (~/.codeium/windsurf/skills)",
+      path: path.join(home, ".codeium", "windsurf", "skills"),
+      enabled: false,
+    },
+  };
 }
 
 export function loadSkillSyncConfig(cfgDir = getDefaultConfigDir()): SkillSyncConfig {
@@ -96,6 +144,26 @@ export function loadSkillSyncConfig(cfgDir = getDefaultConfigDir()): SkillSyncCo
     repos[k] = { path: expandTilde(v.path), strict: Boolean(v.strict) };
   }
 
+  const agentsDir = expandTilde(
+    typeof raw.agents_skills_dir === "string" ? raw.agents_skills_dir : defaults.agents_skills_dir,
+  );
+
+  const fanoutTargets = buildPresetTargets(agentsDir);
+  if (raw.fanout_targets && typeof raw.fanout_targets === "object") {
+    for (const [tid, tval] of Object.entries(raw.fanout_targets as Record<string, Partial<FanoutTargetSpec>>)) {
+      if (!tval || typeof tval !== "object") continue;
+      const existing = fanoutTargets[tid];
+      const resolvedPath = tval.path ? expandTilde(tval.path) : existing?.path;
+      if (!resolvedPath) continue;
+      fanoutTargets[tid] = {
+        id: tid,
+        label: tval.label || existing?.label || tid,
+        path: resolvedPath,
+        enabled: typeof tval.enabled === "boolean" ? tval.enabled : Boolean(existing?.enabled),
+      };
+    }
+  }
+
   const extraSources = Array.isArray(raw.extra_fanout_sources)
     ? raw.extra_fanout_sources.map((s) => expandTilde(String(s)))
     : [];
@@ -112,13 +180,67 @@ export function loadSkillSyncConfig(cfgDir = getDefaultConfigDir()): SkillSyncCo
     primary_skills_dir: expandTilde(
       typeof raw.primary_skills_dir === "string" ? raw.primary_skills_dir : defaults.primary_skills_dir,
     ),
-    agents_skills_dir: expandTilde(
-      typeof raw.agents_skills_dir === "string" ? raw.agents_skills_dir : defaults.agents_skills_dir,
-    ),
+    agents_skills_dir: agentsDir,
+    fanout_targets: fanoutTargets,
     extra_fanout_sources: extraSources,
     seed_dirs: seedDirs,
     ...(pluginRoot ? { plugin_registry_root: pluginRoot } : {}),
     live_globs: liveGlobs,
+  };
+}
+
+export function listFanoutTargets(cfg: SkillSyncConfig): Array<FanoutTargetSpec & { installedSkills: number }> {
+  const targets = cfg.fanout_targets || buildPresetTargets(cfg.agents_skills_dir);
+  return Object.values(targets).map((t) => {
+    let installedSkills = 0;
+    try {
+      if (fs.existsSync(t.path) && fs.statSync(t.path).isDirectory()) {
+        installedSkills = fs.readdirSync(t.path).filter((d) => fs.existsSync(path.join(t.path, d, "SKILL.md"))).length;
+      }
+    } catch {
+      installedSkills = 0;
+    }
+    return { ...t, installedSkills };
+  });
+}
+
+export function setFanoutTargetSync(
+  targetId: string,
+  opts: { enabled: boolean; customPath?: string; label?: string },
+  cfgDir = getDefaultConfigDir(),
+): FanoutTargetSpec {
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(targetId)) {
+    throw new Error(`Invalid target ID "${targetId}". Use lowercase letters, digits, hyphens, or underscores.`);
+  }
+  const cfgPath = path.join(cfgDir, "config.json");
+  const raw = fs.existsSync(cfgPath)
+    ? (JSON.parse(fs.readFileSync(cfgPath, "utf8")) as Record<string, unknown>)
+    : {};
+
+  const curCfg = loadSkillSyncConfig(cfgDir);
+  const existing = curCfg.fanout_targets[targetId];
+  const finalPath = opts.customPath ? expandTilde(opts.customPath) : existing?.path;
+  if (!finalPath) {
+    throw new Error(`Unknown preset "${targetId}". Provide a directory path to create a custom target.`);
+  }
+
+  const rawTargets = (raw.fanout_targets && typeof raw.fanout_targets === "object" ? raw.fanout_targets : {}) as Record<
+    string,
+    unknown
+  >;
+  rawTargets[targetId] = {
+    label: opts.label || existing?.label || targetId,
+    path: opts.customPath || existing?.path || finalPath,
+    enabled: opts.enabled,
+  };
+  raw.fanout_targets = rawTargets;
+  writeFileAtomic0600(cfgPath, `${JSON.stringify(raw, null, 2)}\n`);
+
+  return {
+    id: targetId,
+    label: opts.label || existing?.label || targetId,
+    path: finalPath,
+    enabled: opts.enabled,
   };
 }
 
@@ -152,7 +274,7 @@ export function walkSkillFiles(dirPath: string): string[] {
 export function computeTreeHash(dirPath: string): string {
   const h = crypto.createHash("sha256");
   for (const f of walkSkillFiles(dirPath)) {
-    h.update(path.relative(dirPath, f), "utf8");
+    h.update(path.relative(dirPath, f).split(path.sep).join("/"), "utf8");
     h.update(fs.readFileSync(f));
   }
   return h.digest("hex").slice(0, 10);
@@ -214,6 +336,70 @@ function pickRepos(cfg: SkillSyncConfig, onlyRepo?: string): Array<[string, Skil
   return Object.entries(cfg.repos).filter(([k]) => !onlyRepo || k === onlyRepo);
 }
 
+function loadBannedTerms(cfgDir: string): { exists: boolean; bannedFile: string; terms: string[] } {
+  const bannedFile = path.join(cfgDir, "banned.txt");
+  if (!fs.existsSync(bannedFile)) {
+    return { exists: false, bannedFile, terms: [] };
+  }
+  const terms = fs
+    .readFileSync(bannedFile, "utf8")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  return { exists: true, bannedFile, terms };
+}
+
+export function scanTreeAgainstPolicy(
+  repoKey: string,
+  rootDir: string,
+  baseLabelRoot: string,
+  strict: boolean,
+  cfgDir = getDefaultConfigDir(),
+): CheckFinding[] {
+  const findings: CheckFinding[] = [];
+  const banned = loadBannedTerms(cfgDir);
+  if (strict && !banned.exists) {
+    findings.push({ repo: repoKey, kind: "BANNED", detail: `strict repo missing ${banned.bannedFile}`, file: "-" });
+  }
+
+  for (const f of walkSkillFiles(rootDir)) {
+    let text: string;
+    try {
+      text = fs.readFileSync(f, "utf8");
+    } catch {
+      continue;
+    }
+    if (text.includes("\u0000")) continue; // binary asset
+    const rel = path.relative(baseLabelRoot, f).split(path.sep).join("/");
+
+    SECRET_PATTERN.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = SECRET_PATTERN.exec(text)) !== null) {
+      findings.push({ repo: repoKey, kind: "SECRET", detail: `${m[0].slice(0, 8)}...`, file: rel });
+    }
+
+    if (HIDDEN_UNICODE_RE.test(text)) {
+      findings.push({
+        repo: repoKey,
+        kind: "POISONING",
+        detail: "hidden BiDi override, zero-width, or Unicode tag characters",
+        file: rel,
+      });
+    }
+
+    if (strict && banned.terms.length > 0) {
+      const lower = text.toLowerCase();
+      for (const term of banned.terms) {
+        const hit = term.startsWith("re:") ? new RegExp(term.slice(3), "i").test(lower) : lower.includes(term.toLowerCase());
+        if (hit) {
+          findings.push({ repo: repoKey, kind: "BANNED", detail: term, file: rel });
+        }
+      }
+    }
+  }
+  return findings;
+}
+
 export function getStatusRows(cfg: SkillSyncConfig, onlyRepo?: string): SkillStatusRow[] {
   const rows: SkillStatusRow[] = [];
   for (const [repoKey, spec] of pickRepos(cfg, onlyRepo)) {
@@ -222,8 +408,9 @@ export function getStatusRows(cfg: SkillSyncConfig, onlyRepo?: string): SkillSta
       const repoHash = computeTreeHash(repoSkillDir);
       const liveDir = findNewestLiveCopy(skill, cfg.live_globs);
       let status: DriftStatus = "repo-only";
+      let liveHash: string | undefined;
       if (liveDir) {
-        const liveHash = computeTreeHash(liveDir);
+        liveHash = computeTreeHash(liveDir);
         if (liveHash === repoHash) {
           status = "in-sync";
         } else {
@@ -237,6 +424,7 @@ export function getStatusRows(cfg: SkillSyncConfig, onlyRepo?: string): SkillSta
         skill,
         status,
         repoHash,
+        ...(liveHash ? { liveHash } : {}),
         ...(liveDir ? { livePath: liveDir } : {}),
       });
     }
@@ -244,12 +432,74 @@ export function getStatusRows(cfg: SkillSyncConfig, onlyRepo?: string): SkillSta
   return rows;
 }
 
+export function diffSkills(
+  cfg: SkillSyncConfig,
+  skillNames?: string[],
+  opts?: { onlyRepo?: string; cfgDir?: string },
+): SkillDiffReport[] {
+  const cfgDir = opts?.cfgDir || getDefaultConfigDir();
+  const statusRows = getStatusRows(cfg, opts?.onlyRepo);
+  const selected =
+    skillNames && skillNames.length > 0
+      ? statusRows.filter((r) => skillNames.includes(r.skill))
+      : statusRows.filter((r) => r.status === "live-newer" || r.status === "repo-newer");
+
+  return selected.map((row) => {
+    const spec = cfg.repos[row.repo]!;
+    const repoDir = path.join(spec.path, "skills", row.skill);
+    if (!row.livePath) {
+      return {
+        repo: row.repo,
+        skill: row.skill,
+        status: row.status,
+        repoDir,
+        liveDir: null,
+        diff: null,
+        livePolicyFindings: [],
+      };
+    }
+    const diff = diffSkillDirectories(row.skill, repoDir, row.livePath, walkSkillFiles);
+    const livePolicyFindings = scanTreeAgainstPolicy(
+      row.repo,
+      row.livePath,
+      row.livePath,
+      Boolean(spec.strict),
+      cfgDir,
+    );
+    return {
+      repo: row.repo,
+      skill: row.skill,
+      status: row.status,
+      repoDir,
+      liveDir: row.livePath,
+      diff,
+      livePolicyFindings,
+    };
+  });
+}
+
+function pruneEmptySubdirs(rootDir: string): void {
+  if (!fs.existsSync(rootDir)) return;
+  for (const ent of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    if (ent.isDirectory()) {
+      const sub = path.join(rootDir, ent.name);
+      pruneEmptySubdirs(sub);
+      if (fs.readdirSync(sub).length === 0) {
+        fs.rmdirSync(sub);
+      }
+    }
+  }
+}
+
 export function pullSkillsFromLive(
   cfg: SkillSyncConfig,
   skillNames: string[],
   onlyRepo?: string,
-): Array<{ skill: string; repo?: string; pulled: boolean; reason?: string }> {
-  const out: Array<{ skill: string; repo?: string; pulled: boolean; reason?: string }> = [];
+  opts?: { force?: boolean; cfgDir?: string },
+): Array<{ skill: string; repo?: string; pulled: boolean; reason?: string; policyFindings?: CheckFinding[] }> {
+  const cfgDir = opts?.cfgDir || getDefaultConfigDir();
+  const out: Array<{ skill: string; repo?: string; pulled: boolean; reason?: string; policyFindings?: CheckFinding[] }> = [];
+
   for (const name of skillNames) {
     const match = pickRepos(cfg, onlyRepo).find(([, spec]) => listSkillNamesInRepo(spec.path).includes(name));
     const liveDir = findNewestLiveCopy(name, cfg.live_globs);
@@ -258,13 +508,41 @@ export function pullSkillsFromLive(
       continue;
     }
     const [repoKey, spec] = match;
+
+    // Pre-pull leak & poisoning guard!
+    if (!opts?.force) {
+      const liveFindings = scanTreeAgainstPolicy(repoKey, liveDir, liveDir, Boolean(spec.strict), cfgDir);
+      if (liveFindings.length > 0) {
+        out.push({
+          skill: name,
+          repo: repoKey,
+          pulled: false,
+          reason: `blocked by policy gate (${liveFindings.length} finding(s): ${liveFindings[0]!.kind} ${liveFindings[0]!.detail}); inspect with 'skillsync diff ${name}'`,
+          policyFindings: liveFindings,
+        });
+        continue;
+      }
+    }
+
     const dstRoot = path.join(spec.path, "skills", name);
+    const liveRelSet = new Set<string>();
     for (const srcFile of walkSkillFiles(liveDir)) {
       const rel = path.relative(liveDir, srcFile);
+      liveRelSet.add(rel);
       const dstFile = path.join(dstRoot, rel);
       fs.mkdirSync(path.dirname(dstFile), { recursive: true });
       fs.copyFileSync(srcFile, dstFile);
     }
+
+    // Mirror file deletions from liveDir into dstRoot so hashes match 100%
+    for (const existingDst of walkSkillFiles(dstRoot)) {
+      const rel = path.relative(dstRoot, existingDst);
+      if (!liveRelSet.has(rel)) {
+        fs.unlinkSync(existingDst);
+      }
+    }
+    pruneEmptySubdirs(dstRoot);
+
     out.push({ skill: name, repo: repoKey, pulled: true });
   }
   return out;
@@ -379,38 +657,36 @@ function syncExplicitInvocationSkill(srcDir: string, destDir: string, apply: boo
   writeFileAtomic0600(sigNew, `${wanted}\n`);
 }
 
-/**
- * Pure skill directory fan-out into `~/.agents/skills`.
- * Owns ONLY skill propagation (never touches MCP configuration files).
- */
-export function fanoutSkills(
-  cfg: SkillSyncConfig,
+function fanoutIntoSingleDirectory(
+  targetDir: string,
+  sources: string[],
+  seedDirs: string[],
   apply: boolean,
 ): { prunedBroken: number; alreadyPresent: number; newlyLinked: number; tccSkipped: number } {
-  fs.mkdirSync(cfg.agents_skills_dir, { recursive: true });
+  if (apply) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
   let prunedBroken = 0;
   let alreadyPresent = 0;
   let newlyLinked = 0;
   let tccSkipped = 0;
 
-  for (const ent of fs.readdirSync(cfg.agents_skills_dir)) {
-    const p = path.join(cfg.agents_skills_dir, ent);
-    try {
-      if (fs.lstatSync(p).isSymbolicLink() && !fs.existsSync(p)) {
-        if (apply) fs.unlinkSync(p);
-        prunedBroken += 1;
+  if (fs.existsSync(targetDir)) {
+    for (const ent of fs.readdirSync(targetDir)) {
+      const p = path.join(targetDir, ent);
+      try {
+        if (fs.lstatSync(p).isSymbolicLink() && !fs.existsSync(p)) {
+          if (apply) fs.unlinkSync(p);
+          prunedBroken += 1;
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
   }
 
   const seen = new Set<string>();
-  const seedRoots = [
-    cfg.agents_skills_dir,
-    ...(cfg.include_plugins === false ? [] : cfg.seed_dirs),
-  ];
-  for (const root of seedRoots) {
+  for (const root of [targetDir, ...seedDirs]) {
     if (!fs.existsSync(root)) continue;
     for (const f of walkSkillFiles(root)) {
       if (path.basename(f) === "SKILL.md") {
@@ -419,8 +695,6 @@ export function fanoutSkills(
     }
   }
 
-  const pluginDirs = cfg.include_plugins === false ? [] : discoverEnabledPluginSkillDirs(cfg.plugin_registry_root);
-  const sources = [...cfg.extra_fanout_sources, cfg.primary_skills_dir, ...pluginDirs];
   for (const base of sources) {
     if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) continue;
     for (const entryName of fs.readdirSync(base).sort()) {
@@ -432,14 +706,13 @@ export function fanoutSkills(
         if (!fs.existsSync(mdPath) || !fs.statSync(mdPath).isFile()) continue;
         mdText = fs.readFileSync(mdPath, "utf8");
       } catch {
-        // Gracefully skip symlink targets blocked by macOS TCC in background sessions
         tccSkipped += 1;
         continue;
       }
 
       const parts = mdText.split("---", 3);
       const explicit = parts.length >= 3 && /^disable-model-invocation:\s*true\s*$/m.test(parts[1] || "");
-      const destDir = path.join(cfg.agents_skills_dir, entryName);
+      const destDir = path.join(targetDir, entryName);
 
       let destLexExists = false;
       try {
@@ -476,11 +749,73 @@ export function fanoutSkills(
   return { prunedBroken, alreadyPresent, newlyLinked, tccSkipped };
 }
 
+/**
+ * Pure skill directory fan-out across all enabled target presets (`~/.agents/skills`,
+ * `~/.cursor/skills`, `~/.codeium/windsurf/skills`, or custom paths).
+ * Owns ONLY skill propagation (never touches MCP configuration files).
+ */
+export function fanoutSkills(
+  cfg: SkillSyncConfig,
+  apply: boolean,
+): {
+  prunedBroken: number;
+  alreadyPresent: number;
+  newlyLinked: number;
+  tccSkipped: number;
+  perTarget: Record<string, { path: string; newlyLinked: number; alreadyPresent: number; prunedBroken: number }>;
+} {
+  const pluginDirs = cfg.include_plugins === false ? [] : discoverEnabledPluginSkillDirs(cfg.plugin_registry_root);
+  const sources = [...cfg.extra_fanout_sources, cfg.primary_skills_dir, ...pluginDirs];
+  const seedDirs = cfg.include_plugins === false ? [] : (cfg.seed_dirs || []);
+
+  const targetsMap = cfg.fanout_targets || buildPresetTargets(cfg.agents_skills_dir);
+  const activeTargets = Object.values(targetsMap).filter((t) => t.enabled);
+
+  let prunedBroken = 0;
+  let alreadyPresent = 0;
+  let newlyLinked = 0;
+  let tccSkipped = 0;
+  const perTarget: Record<string, { path: string; newlyLinked: number; alreadyPresent: number; prunedBroken: number }> = {};
+
+  for (const t of activeTargets) {
+    // Only apply seedDirs deduplication on the primary `agents` target so secondary IDE targets receive full links
+    const targetSeeds = t.id === "agents" ? seedDirs : [];
+    const res = fanoutIntoSingleDirectory(t.path, sources, targetSeeds, apply);
+    prunedBroken += res.prunedBroken;
+    alreadyPresent += res.alreadyPresent;
+    newlyLinked += res.newlyLinked;
+    tccSkipped += res.tccSkipped;
+    perTarget[t.id] = {
+      path: t.path,
+      newlyLinked: res.newlyLinked,
+      alreadyPresent: res.alreadyPresent,
+      prunedBroken: res.prunedBroken,
+    };
+  }
+
+  return { prunedBroken, alreadyPresent, newlyLinked, tccSkipped, perTarget };
+}
+
 export function packSkills(
   cfg: SkillSyncConfig,
-  opts?: { onlyRepo?: string; skillNames?: string[] },
-): Array<{ repo: string; skill: string; archivePath: string; bytes: number; hash: string }> {
-  const packed: Array<{ repo: string; skill: string; archivePath: string; bytes: number; hash: string }> = [];
+  opts?: { onlyRepo?: string; skillNames?: string[]; signingKeyPath?: string },
+): Array<{ repo: string; skill: string; archivePath: string; bytes: number; hash: string; zipSha256: string; signed: boolean }> {
+  const packed: Array<{
+    repo: string;
+    skill: string;
+    archivePath: string;
+    bytes: number;
+    hash: string;
+    zipSha256: string;
+    signed: boolean;
+  }> = [];
+
+  const signKeyFile = opts?.signingKeyPath || process.env.SKILLSYNC_SIGNING_KEY;
+  let privateKeyPem: string | null = null;
+  if (signKeyFile && fs.existsSync(expandTilde(signKeyFile))) {
+    privateKeyPem = fs.readFileSync(expandTilde(signKeyFile), "utf8");
+  }
+
   for (const [repoKey, spec] of pickRepos(cfg, opts?.onlyRepo)) {
     const available = listSkillNamesInRepo(spec.path);
     const targets = opts?.skillNames && opts.skillNames.length > 0 ? opts.skillNames.filter((n) => available.includes(n)) : available;
@@ -489,8 +824,8 @@ export function packSkills(
     const distDir = path.join(spec.path, "dist");
     fs.mkdirSync(distDir, { recursive: true });
     const manifestPath = path.join(distDir, "manifest.json");
-    const manifest: Record<string, { hash: string; bytes: number }> = fs.existsSync(manifestPath)
-      ? (JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Record<string, { hash: string; bytes: number }>)
+    const manifest: Record<string, { hash: string; zipSha256?: string; bytes: number }> = fs.existsSync(manifestPath)
+      ? (JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Record<string, { hash: string; zipSha256?: string; bytes: number }>)
       : {};
 
     for (const skill of targets) {
@@ -503,12 +838,107 @@ export function packSkills(
       const outZip = path.join(distDir, `${skill}.skill`);
       writeFileAtomic0600(outZip, zipBytes, 0o644);
       const hash = computeTreeHash(rootDir);
-      manifest[skill] = { hash, bytes: zipBytes.length };
-      packed.push({ repo: repoKey, skill, archivePath: outZip, bytes: zipBytes.length, hash });
+      const zipSha256 = crypto.createHash("sha256").update(zipBytes).digest("hex");
+      manifest[skill] = { hash, zipSha256, bytes: zipBytes.length };
+      packed.push({
+        repo: repoKey,
+        skill,
+        archivePath: outZip,
+        bytes: zipBytes.length,
+        hash,
+        zipSha256,
+        signed: Boolean(privateKeyPem),
+      });
     }
+
     writeFileAtomic0600(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 0o644);
+
+    // Build complete deterministic SHA256SUMS across all .skill archives present in dist/
+    const sumLines: string[] = [];
+    for (const fn of fs.readdirSync(distDir).filter((f) => f.endsWith(".skill")).sort()) {
+      const digest = crypto.createHash("sha256").update(fs.readFileSync(path.join(distDir, fn))).digest("hex");
+      sumLines.push(`${digest}  ${fn}`);
+    }
+    const sumsContent = `${sumLines.join("\n")}\n`;
+    const sumsPath = path.join(distDir, "SHA256SUMS");
+    writeFileAtomic0600(sumsPath, sumsContent, 0o644);
+
+    if (privateKeyPem) {
+      const privKey = crypto.createPrivateKey(privateKeyPem);
+      const sig = crypto.sign(null, Buffer.from(sumsContent, "utf8"), privKey);
+      const pubPem = crypto.createPublicKey(privKey).export({ type: "spki", format: "pem" }).toString();
+      writeFileAtomic0600(path.join(distDir, "SHA256SUMS.sig"), `${sig.toString("base64")}\n`, 0o644);
+      writeFileAtomic0600(path.join(distDir, "SHA256SUMS.pub"), pubPem, 0o644);
+    }
   }
   return packed;
+}
+
+export function verifyPackedArchives(
+  cfg: SkillSyncConfig,
+  opts?: { onlyRepo?: string; publicKeyPath?: string },
+): {
+  ok: boolean;
+  verifiedCount: number;
+  signatureVerifiedRepos: string[];
+  errors: string[];
+} {
+  let verifiedCount = 0;
+  const signatureVerifiedRepos: string[] = [];
+  const errors: string[] = [];
+
+  for (const [repoKey, spec] of pickRepos(cfg, opts?.onlyRepo)) {
+    const distDir = path.join(spec.path, "dist");
+    const sumsPath = path.join(distDir, "SHA256SUMS");
+    if (!fs.existsSync(sumsPath)) continue;
+
+    const sumsContent = fs.readFileSync(sumsPath, "utf8");
+    const sigPath = path.join(distDir, "SHA256SUMS.sig");
+    const pubPath = opts?.publicKeyPath
+      ? expandTilde(opts.publicKeyPath)
+      : process.env.SKILLSYNC_VERIFY_PUBKEY
+        ? expandTilde(process.env.SKILLSYNC_VERIFY_PUBKEY)
+        : path.join(distDir, "SHA256SUMS.pub");
+
+    if (fs.existsSync(sigPath)) {
+      if (!fs.existsSync(pubPath)) {
+        errors.push(`${repoKey}: SHA256SUMS.sig present but public key ${pubPath} is missing`);
+      } else {
+        try {
+          const pubKey = crypto.createPublicKey(fs.readFileSync(pubPath, "utf8"));
+          const sigBuf = Buffer.from(fs.readFileSync(sigPath, "utf8").trim(), "base64");
+          const valid = crypto.verify(null, Buffer.from(sumsContent, "utf8"), pubKey, sigBuf);
+          if (!valid) {
+            errors.push(`${repoKey}: Ed25519 signature verification FAILED on SHA256SUMS`);
+          } else {
+            signatureVerifiedRepos.push(repoKey);
+          }
+        } catch (err) {
+          errors.push(`${repoKey}: invalid signature or key (${err instanceof Error ? err.message : String(err)})`);
+        }
+      }
+    }
+
+    for (const line of sumsContent.split(/\r?\n/).filter(Boolean)) {
+      const m = line.match(/^([0-9a-f]{64})\s+\*?(.+)$/i);
+      if (!m) continue;
+      const expected = m[1]!.toLowerCase();
+      const fn = m[2]!.trim();
+      const fp = path.join(distDir, fn);
+      if (!fs.existsSync(fp)) {
+        errors.push(`${repoKey}: missing archive dist/${fn}`);
+        continue;
+      }
+      const actual = crypto.createHash("sha256").update(fs.readFileSync(fp)).digest("hex");
+      if (actual !== expected) {
+        errors.push(`${repoKey}: SHA-256 mismatch on dist/${fn} (expected ${expected.slice(0, 12)}..., got ${actual.slice(0, 12)}...)`);
+      } else {
+        verifiedCount += 1;
+      }
+    }
+  }
+
+  return { ok: errors.length === 0, verifiedCount, signatureVerifiedRepos, errors };
 }
 
 export function checkSkills(
@@ -516,48 +946,11 @@ export function checkSkills(
   opts?: { onlyRepo?: string; cfgDir?: string },
 ): { ok: boolean; findings: CheckFinding[] } {
   const cfgDir = opts?.cfgDir || getDefaultConfigDir();
-  const bannedFile = path.join(cfgDir, "banned.txt");
   const findings: CheckFinding[] = [];
 
   for (const [repoKey, spec] of pickRepos(cfg, opts?.onlyRepo)) {
-    let terms: string[] = [];
-    if (spec.strict) {
-      if (!fs.existsSync(bannedFile)) {
-        findings.push({ repo: repoKey, kind: "BANNED", detail: `strict repo missing ${bannedFile}`, file: "-" });
-      } else {
-        terms = fs
-          .readFileSync(bannedFile, "utf8")
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter((l) => l && !l.startsWith("#"));
-      }
-    }
-
     const skillsRoot = path.join(spec.path, "skills");
-    for (const f of walkSkillFiles(skillsRoot)) {
-      let text: string;
-      try {
-        text = fs.readFileSync(f, "utf8");
-      } catch {
-        continue;
-      }
-      if (text.includes("\u0000")) continue; // binary asset
-      const rel = path.relative(spec.path, f);
-
-      SECRET_PATTERN.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = SECRET_PATTERN.exec(text)) !== null) {
-        findings.push({ repo: repoKey, kind: "SECRET", detail: `${m[0].slice(0, 8)}...`, file: rel });
-      }
-
-      const lower = text.toLowerCase();
-      for (const term of terms) {
-        const hit = term.startsWith("re:") ? new RegExp(term.slice(3), "i").test(lower) : lower.includes(term.toLowerCase());
-        if (hit) {
-          findings.push({ repo: repoKey, kind: "BANNED", detail: term, file: rel });
-        }
-      }
-    }
+    findings.push(...scanTreeAgainstPolicy(repoKey, skillsRoot, spec.path, Boolean(spec.strict), cfgDir));
   }
   return { ok: findings.length === 0, findings };
 }

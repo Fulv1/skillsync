@@ -1,6 +1,6 @@
 {
   "name": "skillsync",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Git-backed skill repository manager, native directory fan-out engine, deterministic archive builder, and strict leak-prevention gate.",
   "type": "module",
   "license": "MIT",

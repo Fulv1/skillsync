@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows [Kee
 - Configurable multi-target directory presets (`~/.cursor/skills`, `~/.windsurf/skills`).
 - Interactive Raycast diff preview before pulling newer live edits.
 
+## [2.1.0] - 2026-12-18
+
+### Added
+- **Pure-TypeScript Unified Diff & Pre-Pull Policy Gate (`skillsync diff` + Raycast Split-Pane Diff)**: computes line-by-line unified diffs across modified, added, and deleted skill files, mirrors deletions on `pull`, and blocks importing live copies containing secrets, hidden BiDi/zero-width Unicode, or `banned.txt` terms before they touch Git.
+- **Multi-Target Fan-Out Presets (`skillsync targets` / `skillsync target enable|disable` + Raycast `Manage Skill Fan-Out Targets`)**: built-in presets for `~/.agents/skills`, `~/.cursor/skills`, `~/.codeium/windsurf/skills`, and custom directories.
+- **Verifiable `SHA256SUMS` & Optional Ed25519 Signatures (`skillsync pack [--sign]` / `skillsync verify-pack`)**: generates `dist/SHA256SUMS` (and optional `SHA256SUMS.sig` + `SHA256SUMS.pub` via Node `crypto`) to verify `.skill` archive integrity across macOS, Windows 11, and Linux.
+
 ## [2.0.0] - 2026-12-18
 
 ### Added

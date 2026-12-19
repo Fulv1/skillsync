@@ -4,9 +4,9 @@
 
 <br>
 
-<a href="CHANGELOG.md"><img src="docs/assets/badges/version.svg" alt="version 2.0.0"></a>
+<a href="CHANGELOG.md"><img src="docs/assets/badges/version.svg" alt="version 2.1.0"></a>
 <a href="#quick-start"><img src="docs/assets/badges/status.svg" alt="status: stable"></a>
-<a href="#tests"><img src="docs/assets/badges/tests.svg" alt="tests: 8/8 passing"></a>
+<a href="#tests"><img src="docs/assets/badges/tests.svg" alt="tests: 13/13 passing"></a>
 <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="license: MIT"></a>
 
 ### Keep reusable `SKILL.md` playbooks in Git, leak-free, and synchronized across local environments.
@@ -61,24 +61,33 @@ skillsync hooks
 ```
 
 ```bash
-skillsync list                  # configured repos and skill counts
-skillsync status                # drift check between Git and live caches
-skillsync pull <name>...        # copy newer live skill edits back to Git
-skillsync link [--force]        # create primary directory symlinks
-skillsync fanout --apply        # propagate into ~/.agents/skills
-skillsync pack [name...]        # build reproducible dist/<name>.skill archives
-skillsync check                 # run secret + banned.txt policy scan
+skillsync list                          # configured repos and skill counts
+skillsync status                        # drift check between Git and live caches
+skillsync diff [name...]                # unified diff + pre-pull policy alert on drifted skills
+skillsync pull <name>...                # policy-guarded pull from live cache into Git
+skillsync link [--force]                # create primary directory symlinks
+skillsync targets                       # inspect multi-target fan-out presets (agents, cursor, windsurf)
+skillsync target enable cursor          # enable ~/.cursor/skills fan-out preset
+skillsync fanout --apply                # propagate skills across all enabled targets
+skillsync pack [--sign key.pem]         # build deterministic .skill archives + SHA256SUMS (+ Ed25519 sig)
+skillsync verify-pack                   # verify .skill bundles against SHA256SUMS (& Ed25519 signature)
+skillsync check                         # scan for secrets, hidden Unicode, and banned.txt terms
 ```
 
 ## Raycast Extension (`raycast-extension/`)
 
-`./install.sh` also compiles the native TypeScript Raycast extension (**Manage Skills** and **Link, Fanout & Check Skills**), sharing 100% of `src/core/` with the CLI.
+`./install.sh` (or `.\install.ps1` on Windows 11) compiles the native TypeScript Raycast extension (`macOS` + `Windows`), sharing 100% of `src/core/` with the CLI:
+- **Manage Skills & Live Diffs**: split-pane unified diff preview for `live-newer` / `repo-newer` skills, pre-pull policy alerts, deterministic `.skill` packing, and SHA-256 verification (`Cmd+V`).
+- **Manage Skill Fan-Out Targets**: one-keystroke toggles for `~/.agents/skills`, `~/.cursor/skills`, and `~/.codeium/windsurf/skills` (`Cmd+T`).
+- **Link, Fanout & Check Skills**: full repository link, multi-target fan-out, and policy gate summary.
 
 ## Roadmap
 
-- [ ] **Multi-target directory presets (`v2.1`)**: configurable fan-out presets for `~/.cursor/skills`, `~/.windsurf/skills`, and custom workspace paths.
-- [ ] **Interactive Diff Preview (`v2.1`)**: side-by-side diff inside Raycast before pulling a `live-newer` skill into Git.
-- [ ] **Signed Archive Manifests (`v2.2`)**: optional SHA-256 / SSH signature verification on packed `.skill` bundles.
+- [x] **Interactive Unified Diff & Pre-Pull Policy Gate (`v2.1`)**: pure-TypeScript unified diff engine in CLI and Raycast split-pane, blocking tainted live edits (`banned.txt` / secrets / hidden Unicode) before `pull`.
+- [x] **Multi-Target Fan-Out Presets (`v2.1`)**: built-in presets for `~/.agents/skills`, `~/.cursor/skills`, `~/.codeium/windsurf/skills`, and custom workspace paths.
+- [x] **Verifiable `SHA256SUMS` & Ed25519 Signed Manifests (`v2.1`)**: cryptographic archive integrity verification (`skillsync pack --sign` / `skillsync verify-pack`).
+- [ ] **Git Commit & Push Helper Inside Raycast (`v2.2`)**: stage, policy-check, and commit pulled skill updates directly from Raycast.
+- [ ] **Homebrew Tap & Raycast Store Publication**: `brew install Fulv1/tap/skillsync` and official `raycast/extensions` release.
 
 ## Tests
 

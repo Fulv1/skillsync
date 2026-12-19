@@ -15,6 +15,8 @@ declare type Preferences = ExtensionPreferences
 declare namespace Preferences {
   /** Preferences accessible in the `manage-skills` command */
   export type ManageSkills = ExtensionPreferences & {}
+  /** Preferences accessible in the `fanout-targets` command */
+  export type FanoutTargets = ExtensionPreferences & {}
   /** Preferences accessible in the `sync-all` command */
   export type SyncAll = ExtensionPreferences & {}
 }
@@ -22,6 +24,8 @@ declare namespace Preferences {
 declare namespace Arguments {
   /** Arguments passed to the `manage-skills` command */
   export type ManageSkills = {}
+  /** Arguments passed to the `fanout-targets` command */
+  export type FanoutTargets = {}
   /** Arguments passed to the `sync-all` command */
   export type SyncAll = {}
 }

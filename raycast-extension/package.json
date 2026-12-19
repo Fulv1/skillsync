@@ -2,7 +2,7 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "skillsync",
   "title": "SkillSync",
-  "description": "Manage Git-backed skill repositories, inspect live drift, pack deterministic .skill archives, and run leak-prevention gates.",
+  "description": "Manage Git-backed SKILL.md repositories, inspect live unified diffs, toggle fan-out presets, and verify deterministic .skill bundles.",
   "icon": "skillsync-loop-icon.png",
   "author": "Fulv1",
   "categories": [
@@ -18,16 +18,23 @@
   "commands": [
     {
       "name": "manage-skills",
-      "title": "Manage Skills",
+      "title": "Manage Skills & Live Diffs",
       "subtitle": "SkillSync",
-      "description": "Browse skills across repositories, inspect drift status, pull live updates, and pack .skill archives.",
+      "description": "Inspect skill drift with live unified diffs, guard pulls against leaks, pack SHA256-verified .skill archives, and run policy checks.",
+      "mode": "view"
+    },
+    {
+      "name": "fanout-targets",
+      "title": "Manage Skill Fan-Out Targets",
+      "subtitle": "SkillSync",
+      "description": "Enable or disable skill fan-out directory presets (~/.agents/skills, ~/.cursor/skills, ~/.codeium/windsurf/skills).",
       "mode": "view"
     },
     {
       "name": "sync-all",
       "title": "Link, Fanout & Check Skills",
       "subtitle": "SkillSync",
-      "description": "Symlink repo skills, propagate directory fan-out, and run secret + banned-term checks.",
+      "description": "Symlink repositories, fan out across enabled targets, and run secret/Unicode/banned-term policy checks.",
       "mode": "view"
     }
   ],
